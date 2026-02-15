@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>SP404 Multi Wave Visualizer</title>
+<style>
+body {
+    margin: 0;
+    background: black;
+    font-family: monospace;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+}
+
+#frame {
+    border: 8px solid #33ff33;
+    box-shadow: 0 0 50px #00ff00;
+    padding: 10px;
+    background: #001100;
+}
+
+canvas {
+    display: block;
+    background: #001100;
+}
+
+button {
+    margin: 4px;
+    background: black;
+    color: #33ff33;
+    border: 2px solid #33ff33;
+    padding: 6px 10px;
+    cursor: pointer;
+}
+
+#controls {
+    text-align: center;
+}
+</style>
+</head>
+<body>
+
+<div id="frame">
+    <canvas id="canvas" width="900" height="400"></canvas>
+    <div id="controls">
+        <button onclick="startCapture()">START AUDIO CAPTURE</button>
+        <button onclick="setMode(1)">Spectrum</button>
+        <button onclick="setMode(2)">Pixel Wave</button>
+        <button onclick="setMode(3)">Oscilloscope</button>
+        <button onclick="setMode(4)">Circle Bars</button>
+        <button onclick="setTheme('green')">GREEN</button>
+        <button onclick="setTheme('amber')">AMBER</button>
+        <button onclick="setTheme('white')">WHITE</button>
+    </div>
+</div>
+
+<script>
+let audioContext, analyser, freqData, timeData;
+let bufferLength;
+let mode = 1;
+let theme = 'green';
+let canvas = document.getElementById("canvas");
+let ctx = canvas.getContext("2d");
+
+const themes = {
+    green: { main:'#33ff33', bg:'#001100', grid:'rgba(0,255,0,0.08)' },
+    amber: { main:'#ffaa00', bg:'#110800', grid:'rgba(255,170,0,0.08)' },
+    white: { main:'#ffffff', bg:'#000000', grid:'rgba(255,255,255,0.08)' }
+};
+
+function setMode(m){ mode = m; }
+function setTheme(t){ theme = t; }
+
+async function startCapture() {
+    const stream = await navigator.mediaDevices.getDisplayMedia({video:true, audio:true});
+    audioContext = new AudioContext();
+    const source = audioContext.createMediaStreamSource(stream);
+
+    analyser = audioContext.createAnalyser();
+    analyser.fftSize = 2048;
+    bufferLength = analyser.frequencyBinCount;
+    freqData = new Uint8Array(bufferLength);
+    timeData = new Uint8Array(analyser.fftSize);
+
+    source.connect(analyser);
+    draw();
+}
+
+function draw() {
+    requestAnimationFrame(draw);
+    if(!analyser) return;
+
+    analyser.getByteFrequencyData(freqData);
+    analyser.getByteTimeDomainData(timeData);
+
+    ctx.fillStyle = themes[theme].bg;
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+
+    if(mode === 1) drawSpectrum();
+    if(mode === 2) drawPixelWave();
+    if(mode === 3) drawOscilloscope();
+    if(mode === 4) drawCircleBars();
+}
+
+function drawSpectrum() {
+    const barCount = 80;
+    const pixelWidth = Math.floor(canvas.width/2/barCount);
+    const maxHeight = canvas.height*0.8;
+
+    for(let i=0;i<barCount;i++){
+        let idx = Math.floor(Math.pow(i/barCount,1.3)*(bufferLength-1));
+        let value = freqData[idx]/255;
+        let barHeight = Math.pow(value,1.3)*maxHeight;
+        const x = i*pixelWidth;
+        ctx.fillStyle = themes[theme].main;
+        ctx.fillRect(x, canvas.height-barHeight, pixelWidth-1, barHeight);
+    }
+}
+
+function drawPixelWave() {
+    const pixelStep = 6;
+    const levels = 24;
+    for(let x=0;x<canvas.width;x+=pixelStep) {
+        const idx = Math.floor((x/canvas.width)*timeData.length);
+        let v = (timeData[idx]-128)/128; // normalize -1..1
+        let y = v*(canvas.height/2)*0.9; // scale height
+
+        // quantize for SP pixel style
+        y = Math.round(y/(canvas.height/levels))*(canvas.height/levels);
+        ctx.fillStyle = themes[theme].main;
+        ctx.fillRect(x, canvas.height/2 - y, pixelStep-1, y*2);
+    }
+
+    // scanlines
+    ctx.strokeStyle = themes[theme].grid;
+    for(let y=0;y<canvas.height;y+=4){
+        ctx.beginPath();
+        ctx.moveTo(0,y);
+        ctx.lineTo(canvas.width,y);
+        ctx.stroke();
+    }
+}
+
+function drawOscilloscope() {
+    ctx.beginPath();
+    ctx.strokeStyle = themes[theme].main;
+    ctx.lineWidth = 2;
+    for(let i=0;i<timeData.length;i++){
+        let x = (i/timeData.length)*canvas.width;
+        let y = (timeData[i]/255)*canvas.height;
+        if(i===0) ctx.moveTo(x,y);
+        else ctx.lineTo(x,y);
+    }
+    ctx.stroke();
+}
+
+function drawCircleBars() {
+    const centerX = canvas.width/2;
+    const centerY = canvas.height/2;
+    const baseRadius = 120;
+    const spacing = 4;
+
+    for(let i=0;i<freqData.length;i+=4){
+        const val = freqData[i]/255;
+        const r = baseRadius + val*80; // dynamic radius
+        const angle = (i/freqData.length)*Math.PI*2;
+
+        const x = centerX + Math.cos(angle)*r;
+        const y = centerY + Math.sin(angle)*r;
+
+        ctx.fillStyle = themes[theme].main;
+        ctx.beginPath();
+        ctx.arc(x,y,spacing/2,0,Math.PI*2);
+        ctx.fill();
+    }
+}
+</script>
+
+</body>
+</html>
