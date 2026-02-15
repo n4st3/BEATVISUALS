@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="UTF-8">
-<title>Performance Visualizer</title>
+<title>SP404 Harmonic Performance Visualizer</title>
 
 <style>
 body{
@@ -17,10 +17,11 @@ canvas{
     display:block;
 }
 
+/* UI Bottom Left */
 #ui{
     position:absolute;
-    top:15px;
-    right:15px;
+    bottom:20px;
+    left:20px;
     opacity:1;
     transition:opacity 0.4s ease;
 }
@@ -43,6 +44,7 @@ body.fullscreen canvas{
     cursor:none;
 }
 
+/* Vignette */
 body.fullscreen::after{
     content:"";
     position:fixed;
@@ -50,7 +52,23 @@ body.fullscreen::after{
     pointer-events:none;
     background:radial-gradient(circle at center,
         transparent 60%,
-        rgba(0,0,0,0.6) 100%);
+        rgba(0,0,0,0.65) 100%);
+}
+
+/* CRT Scanlines */
+body::before{
+    content:"";
+    position:fixed;
+    inset:0;
+    pointer-events:none;
+    background: repeating-linear-gradient(
+        to bottom,
+        rgba(255,255,255,0.03) 0px,
+        rgba(255,255,255,0.03) 1px,
+        transparent 2px,
+        transparent 4px
+    );
+    mix-blend-mode:overlay;
 }
 </style>
 </head>
@@ -61,7 +79,7 @@ body.fullscreen::after{
 
 <div id="ui">
     <button onclick="connectAudio()">CONNECT</button><br>
-    <button onclick="setMode(0)">SPECTRUM</button>
+    <button onclick="setMode(0)">SP SPECTRUM</button>
     <button onclick="setMode(1)">SCOPE</button><br>
     <button onclick="setTheme('green')">GREEN</button>
     <button onclick="setTheme('amber')">AMBER</button>
@@ -89,6 +107,7 @@ let smoothData = [];
 let peakData = [];
 
 function setMode(m){ mode = m; }
+
 function setTheme(t){
     if(t==="green") themeColor="#00ff88";
     if(t==="amber") themeColor="#ffbb33";
@@ -105,15 +124,15 @@ async function connectAudio(){
     const source = audioCtx.createMediaStreamSource(stream);
 
     analyser = audioCtx.createAnalyser();
-    analyser.fftSize = 2048;
-    analyser.smoothingTimeConstant = 0.85;
+    analyser.fftSize = 4096;
+    analyser.smoothingTimeConstant = 0.8;
 
     bufferLength = analyser.frequencyBinCount;
     freqData = new Uint8Array(bufferLength);
     timeData = new Uint8Array(bufferLength);
 
-    smoothData = new Array(64).fill(0);
-    peakData = new Array(64).fill(0);
+    smoothData = new Array(48).fill(0);
+    peakData = new Array(48).fill(0);
 
     source.connect(analyser);
 
@@ -131,43 +150,52 @@ function draw(){
     analyser.getByteFrequencyData(freqData);
     analyser.getByteTimeDomainData(timeData);
 
-    if(mode===0) drawSpectrum();
+    if(mode===0) drawSPSpectrum();
     if(mode===1) drawScope();
 
-    // soft CRT glow
+    // soft glow
     ctx.globalCompositeOperation="lighter";
     ctx.fillStyle = themeColor + "22";
     ctx.fillRect(0,0,canvas.width,canvas.height);
     ctx.globalCompositeOperation="source-over";
 }
 
-function smooth(i,value){
-    smoothData[i] = smoothData[i]*0.8 + value*0.2;
-    return smoothData[i];
-}
+/* -------- SP404 HARMONIC SPECTRUM -------- */
 
-function drawSpectrum(){
-    const bars = 64;
-    const step = Math.floor(bufferLength / bars);
-    const barWidth = canvas.width / bars;
+function drawSPSpectrum(){
+    const bands = 48;
+    const barWidth = canvas.width / bands;
 
-    for(let i=0;i<bars;i++){
-        let value = smooth(i, freqData[i*step]);
-        let height = (value/255) * canvas.height*0.9;
+    for(let i=0;i<bands;i++){
 
-        ctx.fillStyle=themeColor;
-        ctx.fillRect(i*barWidth,
-                     canvas.height-height,
-                     barWidth-2,
-                     height);
+        // logarithmic mapping (musical spacing)
+        let logIndex = Math.floor(Math.pow(i/bands,2) * bufferLength);
 
-        peakData[i] = Math.max(peakData[i]*0.93, height);
-        ctx.fillRect(i*barWidth,
-                     canvas.height-peakData[i],
-                     barWidth-2,
-                     3);
+        let value = freqData[logIndex];
+        smoothData[i] = smoothData[i]*0.75 + value*0.25;
+
+        let height = (smoothData[i]/255) * canvas.height*0.9;
+
+        ctx.fillStyle = themeColor;
+        ctx.fillRect(
+            i*barWidth,
+            canvas.height-height,
+            barWidth-2,
+            height
+        );
+
+        // peak hold
+        peakData[i] = Math.max(peakData[i]*0.92, height);
+        ctx.fillRect(
+            i*barWidth,
+            canvas.height-peakData[i],
+            barWidth-2,
+            3
+        );
     }
 }
+
+/* -------- OSCILLOSCOPE -------- */
 
 function drawScope(){
     ctx.strokeStyle=themeColor;
@@ -184,7 +212,7 @@ function drawScope(){
     ctx.stroke();
 }
 
-/* ---------- FULLSCREEN PERFORMANCE MODE ---------- */
+/* -------- FULLSCREEN PERFORMANCE MODE -------- */
 
 let uiTimer;
 let idleTime = 3000;
